@@ -53,18 +53,46 @@ jobs:
           fi
 
           url="${BASE_URL%/}${REQ_PATH}"
+          # 這個 step 跑在 bash -e 底下：任何一行指令失敗都會讓整個 step 直接結束。
+          # 專案被暫停時網域會解析不到，curl 連線失敗、不會寫出 /tmp/body，
+          # 所以每個可能失敗的指令都要接 `|| true`，才會照常重試並印出下面的錯誤說明。
           for attempt in 1 2 3; do
+            rm -f /tmp/body
+            # 連線失敗時 curl 的 -w 會印出 000，不用再另外 echo（以前會變成 000000）
             status=$(curl -sS -o /tmp/body -w '%{http_code}' --max-time 30 \
               -H "apikey: $API_KEY" \
               -H "Accept-Profile: $SCHEMA" \
-              "$url" || echo 000)
+              "$url") || true
             echo "attempt $attempt: HTTP $status"
             if [ "$status" = "200" ]; then
               echo "Supabase ${{ matrix.name }} is awake."
               exit 0
             fi
-            head -c 500 /tmp/body 2>/dev/null; echo
-            sleep $((attempt * 10))
+            head -c 500 /tmp/body 2>/dev/null || true
+            echo
+            if [ "$attempt" -lt 3 ]; then sleep $((attempt * 10)); fi
           done
-          echo "::error::Supabase ${{ matrix.name }} 回傳 HTTP $status，專案可能已被暫停或 key 不正確"
+          if [ "$status" = "000" ]; then
+            echo "::error::連不上 Supabase ${{ matrix.name }}（網域解析不到或連線失敗），專案很可能已被暫停：到 Supabase Dashboard 按 Restore"
+          else
+            echo "::error::Supabase ${{ matrix.name }} 回傳 HTTP $status，專案可能已被暫停或 key 不正確"
+          fi
           exit 1
+
+  # GitHub 會在公開 repo 60 天沒有 commit 時自動停用排程 workflow。
+  # 每天透過 API 重新啟用這個 repo 的兩個保活排程（keepalive-workflow 套件的 API 模式也是這個做法），
+  # 讓它們不會因為 repo 沒有新 commit 而被停掉。
+  stay-enabled:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: write
+    steps:
+      - name: 重新啟用保活排程
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          for wf in supabase-keepalive.yml render-keepalive.yml; do
+            gh api -X PUT "repos/${GITHUB_REPOSITORY}/actions/workflows/${wf}/enable"
+            echo "已啟用 ${wf}"
+          done
