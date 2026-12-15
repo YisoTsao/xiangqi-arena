@@ -108,7 +108,7 @@ Supabase 免費方案若 7 天沒有任何活動會自動暫停。`.github/workf
 > 只能用 publishable / anon key，**不要**把 Service Role Key 放進這個 workflow。
 
 設定好後到 Actions → Supabase keep-alive → Run workflow 手動跑一次確認是綠燈。
-注意：GitHub 會在 repo 60 天沒有任何 commit 時自動停用排程 workflow，屆時到 Actions 頁面重新啟用即可。
+注意：GitHub 會在 repo 60 天沒有任何 commit 時自動停用排程 workflow。這個 workflow 的 `stay-enabled` job 每天會用 API 重新啟用 Supabase 與 Render 兩個保活排程；萬一還是被停用，到 Actions 頁面重新啟用即可。
 若專案已經被暫停，要先在 Supabase Dashboard 按 Restore，排程無法喚醒已暫停的專案。
 
 ### 3.5 Render 遊戲伺服器保持清醒
